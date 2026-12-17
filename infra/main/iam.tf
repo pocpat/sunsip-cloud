@@ -34,6 +34,33 @@ resource "aws_iam_role_policy_attachment" "ecs_execution_managed" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
+# ── Post-video hardening: let the agent read the JWT secret at task start ────
+# Exists only when var.jwt_secret is supplied. Scoped to the one parameter and
+# the AWS-managed SSM key, so the execution role still cannot read any other
+# parameter in the account.
+data "aws_kms_alias" "ssm" {
+  name = "alias/aws/ssm"
+}
+
+resource "aws_iam_role_policy" "exec_ssm_jwt_secret" {
+  count = length(var.jwt_secret) > 0 ? 1 : 0
+  name  = "${var.project_name}-exec-read-jwt-secret"
+  role  = aws_iam_role.ecs_execution.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["ssm:GetParameters"]
+      Resource = [aws_ssm_parameter.jwt_secret[0].arn]
+      }, {
+      Effect   = "Allow"
+      Action   = ["kms:Decrypt"]
+      Resource = [data.aws_kms_alias.ssm.target_key_arn]
+    }]
+  })
+}
+
 # ------------------------------------------------------------ task roles
 
 resource "aws_iam_role" "task_city" {

@@ -79,3 +79,29 @@ variable "cloudflare_account_id" {
   type        = string
   default     = ""
 }
+
+# ── Application JWT signing secret (post-video hardening) ────────────────────
+# The user-collection service signs session cookies with process.env.JWT_SECRET
+# (services/user-collection/src/lib/auth.ts). With no value injected it silently
+# falls back to a development string, so anyone holding the repository could
+# forge a token - including one with isAdmin = true.
+#
+#   empty  → nothing is created, behaviour is identical to the recorded build
+#   set    → an SSM SecureString is created and injected through the container
+#            definition's `secrets` block instead of plain environment text
+#
+# Supply it in terraform.tfvars (gitignored), 32+ characters, e.g. the output of
+#   openssl rand -base64 48
+# Applying a new value registers a new task-definition revision, so every
+# session cookie issued under the old secret becomes invalid - a clean rotation.
+variable "jwt_secret" {
+  description = "JWT signing secret for the user-collection service. Empty = pre-hardening behaviour (development fallback active)."
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = length(var.jwt_secret) < 1 || length(var.jwt_secret) >= 32
+    error_message = "jwt_secret must be at least 32 characters, or left empty to keep the pre-hardening behaviour."
+  }
+}

@@ -124,6 +124,20 @@ resource "aws_ecs_task_definition" "city_experience" {
   tags = merge(local.common_tags, { Name = "${var.project_name}-city-taskdef" })
 }
 
+# ── Post-video hardening: application JWT signing secret ─────────────────────
+# Created only when var.jwt_secret is supplied (see variables.tf). The task
+# definition below then resolves it at container start through its `secrets`
+# block, so the value never appears in the task-definition JSON, in `terraform
+# plan` output, in the repository or in CloudWatch logs.
+resource "aws_ssm_parameter" "jwt_secret" {
+  count = length(var.jwt_secret) > 0 ? 1 : 0
+  name  = "/${var.project_name}/app/jwt-secret"
+  type  = "SecureString"
+  value = var.jwt_secret
+
+  tags = merge(local.common_tags, { Name = "${var.project_name}-app-jwt-secret" })
+}
+
 resource "aws_ecs_task_definition" "user_collection" {
   family                   = "${var.project_name}-user-collection"
   requires_compatibilities = ["FARGATE"]
@@ -150,6 +164,12 @@ resource "aws_ecs_task_definition" "user_collection" {
         { name = "AWS_REGION", value = var.aws_region },
         { name = "DDB_TABLE", value = "sunsip-data" },
       ]
+
+      # JWT signing secret - resolved by the ECS agent from SSM at task start.
+      # Empty list = pre-hardening behaviour (the service's development fallback).
+      secrets = length(var.jwt_secret) > 0 ? [
+        { name = "JWT_SECRET", valueFrom = aws_ssm_parameter.jwt_secret[0].arn }
+      ] : []
 
       logConfiguration = {
         logDriver = "awslogs"
