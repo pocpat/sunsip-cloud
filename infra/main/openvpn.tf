@@ -66,6 +66,17 @@ resource "aws_vpc_endpoint" "s3_gateway" {
           "arn:aws:s3:::sunsip-cloud-site-311141538922",
           "arn:aws:s3:::sunsip-cloud-site-311141538922/*",
         ]
+      },
+      {
+        # Fargate pulls ECR images from AWS's internal S3 backing bucket —
+        # that GET rides THIS gateway endpoint (route table), so the policy
+        # must allow it or every container pull fails with
+        # CannotPullContainerError: unexpected status from GET …starport…
+        Sid       = "AllowEcrLayerPull"
+        Effect    = "Allow"
+        Principal = "*"
+        Action    = ["s3:GetObject"]
+        Resource  = "arn:aws:s3:::prod-ap-southeast-2-starport-layer-bucket/*"
       }
     ]
   })
