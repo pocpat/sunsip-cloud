@@ -61,6 +61,36 @@ resource "aws_s3_bucket_public_access_block" "tfstate" {
   restrict_public_buckets = true
 }
 
+# ------------------------------------------------------- MFA-conditioned guard
+# The legacy S3 `MFADelete` switch is usable ONLY by the account ROOT.
+# This project implements the tutor's MFA addendum as a BUCKET-POLICY MFA
+# CONDITION instead: any delete on the state memory is denied unless the
+# caller's session carries aws:MultiFactorAuthPresent=true — obtained via
+# `aws sts get-session-token --serial-number arn:aws:iam::...:mfa/sunsip-cloud-mfa
+#  --token-code <code>` (the project's own token, sunsip-cloud-mfa).
+resource "aws_s3_bucket_policy" "tfstate_mfa_guard" {
+  bucket = aws_s3_bucket.tfstate.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "DenyDeleteWithoutMfa"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = ["s3:DeleteObject", "s3:DeleteObjectVersion", "s3:DeleteBucket"]
+        Resource  = [aws_s3_bucket.tfstate.arn, "${aws_s3_bucket.tfstate.arn}/*"]
+        Condition = {
+          # BoolIfExists: aws:MultiFactorAuthPresent is ABSENT for long-lived
+          # access-key requests — plain Bool would NOT match absence. IfExists
+          # matches absence too, so non-MFA sessions are denied correctly.
+          BoolIfExists = { "aws:MultiFactorAuthPresent" = "false" }
+        }
+      }
+    ]
+  })
+}
+
 # ------------------------------------------------------------- state lock table
 
 resource "aws_dynamodb_table" "tf_locks" {
