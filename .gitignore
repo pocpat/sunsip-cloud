@@ -79,3 +79,10 @@ coverage/
 Thumbs.db
 # Local Netlify folder
 .netlify
+
+# Scratch / tool output — never part of the build
+.hermes-tmp.*/
+.bolt/
+error*.txt
+plan01.txt
+ss-errors_*.txt
